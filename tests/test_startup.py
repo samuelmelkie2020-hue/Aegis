@@ -320,7 +320,8 @@ def test_a_release_carries_only_the_three_downloads():
     The self-check report and the window-proof logs are evidence for the run
     that produced them, not files a person downloads: a release where three of
     nine assets are logs reads as broken, and one of them was named after the
-    app so it looked like a fourth build.
+    app so it looked like a fourth build. A draft with no assets is equally
+    unusable: the release job must check the complete publication contract.
     """
     workflow = (ROOT / ".github" / "workflows" / "desktop.yml").read_text(encoding="utf-8")
 
@@ -330,6 +331,15 @@ def test_a_release_carries_only_the_three_downloads():
     assert "name: self-check-${{ matrix.artifact }}" in workflow
     assert "name: window-proof-${{ matrix.artifact }}" in workflow
     assert "name: ${{ matrix.artifact }}\n" in workflow
+
+    # A failed upload must not leave a publicly invisible, empty draft looking
+    # like a successful tag build. These checks also reject extra or missing
+    # assets and any asset without the digest the updater requires.
+    assert "draft: false" in workflow
+    assert "fail_on_unmatched_files: true" in workflow
+    assert 'release.get("draft") is not False' in workflow
+    assert 'expected = ["Aegis-linux.zip", "Aegis-macos.zip", "Aegis-windows.zip"]' in workflow
+    assert 'digest.startswith("sha256:")' in workflow
 
     # The proof is still kept, just with the run.
     assert "retention-days: 30" in workflow

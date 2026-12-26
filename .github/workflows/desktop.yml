@@ -312,34 +312,61 @@ jobs:
         with:
           files: artifacts/*.zip
           generate_release_notes: true
+          # A tag release is a download page, not a draft waiting for review.
+          # Also make a missing zip a hard error instead of a partial release.
+          draft: false
+          fail_on_unmatched_files: true
 
       # Checked *after* uploading, because GitHub computes an asset's digest when
       # it stores it. A release whose assets have no digest cannot be installed by
       # the in-app updater — it verifies the download against that field before
-      # unpacking an executable — so a release that would silently be refused is
-      # failed here instead.
-      - name: Every asset must carry a SHA-256 digest
+      # unpacking an executable. Check the complete publication contract here:
+      # a draft, a missing bundle, or an extra bundle is not a successful release.
+      - name: The published release has exactly three verified downloads
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          # NOTE: `gh release view --json digest` does not request that field, so
-          # it prints null for every asset on a perfectly good release. The REST
-          # endpoint does return it.
-          for attempt in 1 2 3 4 5; do
-            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
-              --jq '.assets[] | "\(.name)\t\(.digest)"' > digests.txt
-            if [ "$(wc -l < digests.txt)" -gt 0 ] && ! grep -qv 'sha256:' digests.txt; then
-              echo "--- all assets carry a digest ---"
-              cat digests.txt
-              exit 0
+          # The REST endpoint, unlike `gh release view --json`, includes both
+          # `draft` and the asset `digest` fields. Retry while GitHub catches up.
+          printf '{}\n' > release.json
+          for attempt in 1 2 3 4 5 6; do
+            if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > release.json; then
+              if python3 - <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          release = json.loads(Path("release.json").read_text(encoding="utf-8"))
+          expected = ["Aegis-linux.zip", "Aegis-macos.zip", "Aegis-windows.zip"]
+          assets = release.get("assets") or []
+          names = sorted(str(asset.get("name") or "") for asset in assets)
+          errors = []
+          if release.get("draft") is not False:
+              errors.append("the release is still a draft")
+          if names != expected:
+              errors.append(f"assets are {names}, expected {expected}")
+          for asset in assets:
+              name = asset.get("name") or "<unnamed>"
+              digest = asset.get("digest") or ""
+              hex_digest = digest[7:] if digest.startswith("sha256:") else ""
+              if len(hex_digest) != 64 or any(c not in "0123456789abcdef" for c in hex_digest):
+                  errors.append(f"{name} has no valid SHA-256 digest")
+          if errors:
+              print("; ".join(errors), file=sys.stderr)
+              sys.exit(1)
+          print("published release with verified assets: " + ", ".join(names))
+          PY
+              then
+                exit 0
+              fi
             fi
-            echo "attempt $attempt: digests not ready yet"
+            echo "attempt $attempt: release is not complete yet"
             sleep 5
           done
-          echo "--- assets as published ---"
-          cat digests.txt
-          echo "::error::An asset has no digest; the in-app updater would refuse it."
+          echo "--- release as published ---"
+          cat release.json
+          echo "::error::The release is not public with exactly three SHA-256-verified downloads."
           exit 1
