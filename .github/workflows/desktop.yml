@@ -12,19 +12,26 @@ permissions:
 
 jobs:
   build:
-    name: build (${{ matrix.os }})
+    # Keep the existing check names stable when a runner label changes.
+    name: build (${{ matrix.check }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
+            check: windows-latest
             artifact: Aegis-windows
             path: dist/Aegis.exe
-          - os: macos-latest
+          # macos-latest is arm64 and its hosted pool is currently failing to
+          # acquire runners. Use the supported Intel image for reliable CI;
+          # PyInstaller consequently produces an x86_64 macOS bundle.
+          - os: macos-15-intel
+            check: macos-latest
             artifact: Aegis-macos
             path: dist/Aegis.app
           - os: ubuntu-latest
+            check: ubuntu-latest
             artifact: Aegis-linux
             path: dist/Aegis
 

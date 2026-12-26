@@ -280,6 +280,11 @@ def test_there_is_a_window_proof_mode_and_it_is_wired_end_to_end():
     workflow = (ROOT / ".github" / "workflows" / "desktop.yml").read_text(encoding="utf-8")
     assert workflow.count("--window-proof") >= 3, "one per OS"
     assert "WINDOW CREATED" in workflow
+    # The Intel runner avoids the arm64 acquisition failure without renaming
+    # the required macOS check or changing any artifact names.
+    assert "- os: macos-15-intel" in workflow
+    assert "check: macos-latest" in workflow
+    assert "name: build (${{ matrix.check }})" in workflow
 
 
 def test_the_window_proof_flag_is_accepted_by_the_parser():
